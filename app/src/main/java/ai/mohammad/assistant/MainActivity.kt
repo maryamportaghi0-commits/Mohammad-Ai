@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         addSpace(bg, 18)
         bg.addView(text("فرمان سریع", 19f, Color.WHITE, true))
         addSpace(bg, 8)
-        bg.addView(actionCard("🎙", "شروع فرمان صوتی", "صحبت کن؛ نام برنامه را فارسی یا انگلیسی بگو") { startListening() })
+        bg.addView(actionCard("🎙", "شروع فرمان صوتی", "فرمان‌های فارسی: جست‌وجوی کانال، پیش‌نویس پیام، صفحه تماس، صدا و تنظیمات") { startListening() })
         addSpace(bg, 10)
         bg.addView(actionCard("◉", "فعال‌سازی حباب شناور", "حباب متحرک را روی صفحه نمایش بده") {
             if (!toggle.isChecked) toggle.isChecked = true else enableAssistant()
@@ -91,7 +91,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16)); background = panel()
         }
         info.addView(text("چطور از محمد AI استفاده کنم؟", 16f, Color.WHITE, true))
-        info.addView(text("۱) دستیار را روشن کن و اجازه میکروفون و نمایش روی برنامه‌ها را بده.\n۲) حباب محمد AI روی صفحه ظاهر می‌شود.\n۳) دو بار سریع روی حباب بزن و بگو: «برو تو ChatGPT» یا «واتساپ را باز کن».\n\nاین نسخه برنامه‌ها را باز می‌کند؛ به مخاطبین، تماس‌ها و پیامک‌ها دسترسی ندارد.", 14f, Color.rgb(205, 214, 231)).apply {
+        info.addView(text("۱) دستیار را روشن کن و اجازه میکروفون و نمایش روی برنامه‌ها را بده.\n۲) حباب محمد AI روی صفحه ظاهر می‌شود.\n۳) دو بار سریع روی حباب بزن و بگو: «برو تو ChatGPT» یا «واتساپ را باز کن».\n\nفرمان‌ها با روش‌های امن اندروید اجرا می‌شوند. پیام و تماس فقط به شکل پیش‌نویس یا صفحه شماره‌گیری باز می‌شوند و ارسال/تماس نهایی با تأیید توست. کانال‌های عمومی از طریق جست‌وجو پیدا می‌شوند؛ عضویت خودکار انجام نمی‌شود.", 14f, Color.rgb(205, 214, 231)).apply {
             setPadding(0, dp(10), 0, 0); setLineSpacing(dp(4).toFloat(), 1f)
         })
         bg.addView(info)
