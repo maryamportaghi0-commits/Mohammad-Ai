@@ -400,21 +400,30 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { speak("تغییر وضعیت چراغ قوه ممکن نشد."); true }
         }
         if (n.contains("دوربین") || n.contains("عکس بگیر") || n.contains("عکس گرفتن")) {
+            // Stop the microphone before handing the screen to the camera. Keeping the
+            // recognizer active over the camera can cause repeated launches on some phones.
+            continuousListening = false
+            mainHandler.removeCallbacks(restartListening)
             return try {
-                val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val captureIntent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                try {
-                    startActivity(cameraIntent)
-                    speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
-                } catch (_: android.content.ActivityNotFoundException) {
-                    startActivity(captureIntent)
-                    speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
+                val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                val intents = listOf(
+                    Intent("android.media.action.STILL_IMAGE_CAMERA").addFlags(flags),
+                    Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(flags),
+                    Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CAMERA").addFlags(flags)
+                )
+                var opened = false
+                for (cameraIntent in intents) {
+                    try {
+                        startActivity(cameraIntent)
+                        opened = true
+                        break
+                    } catch (_: Exception) { /* Try the next camera entry point. */ }
                 }
+                if (opened) speak("دوربین گوشی را باز کردم.")
+                else speak("برنامه دوربین روی گوشی پیدا نشد.")
                 true
             } catch (_: Exception) {
-                speak("باز کردن دوربین ممکن نشد. برنامه دوربین گوشی را یک بار دستی باز کن و دوباره امتحان کن.")
+                speak("باز کردن دوربین ممکن نشد.")
                 true
             }
         }
@@ -476,28 +485,64 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             }
         }
 
-        // Search for a named public channel/group. Search results are shown rather than
-        // guessing a private channel identity or joining anything automatically.
-        val channel = Regex("^(?:کانال|گروه)\\s+(.+?)(?:\\s+(?:(?:رو|را)\\s*)?(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا))?(?:\\s+(?:رو|را)?\\s*(?:باز کن|پیدا کن|جستجو کن))?$").find(n)
+        // Search for the channel inside the selected native app only. Never send
+        // channel names to a browser or a general web search.
+        val channel = Regex("^(?:کانال|گروه)\\s+(.+?)(?:\\s+(?:(?:رو|را)\\s*)?(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا))?(?:\\s+(?:رو|را)?\\s*(?:باز(?:ش)?\\s*کن|پیدا\\s*کن|جستجو\\s*کن))?$").find(n)
         if (channel != null) {
             val title = channel.groupValues[1].trim().removeSuffix(" را").removeSuffix(" رو").trim()
             val platform = channel.groupValues[2].ifBlank { lastOpenedPlatform.orEmpty() }
             if (platform.isBlank()) {
-                speak("اول بگو کانال را در کدام برنامه می‌خواهی؛ مثلاً ایتا یا تلگرام.")
+                speak("اول بگو کانال را در کدام برنامه می‌خواهی؛ مثلاً تلگرام، ایتا یا روبیکا.")
                 return true
             }
-            val cleanTitle = title.trim().replace(Regex("[^\\p{L}\\p{N}_]+"), "")
-            if (cleanTitle.isBlank()) {
+            if (title.isBlank()) {
                 speak("نام کانال را واضح نگرفتم. دوباره نام کانال را بگو.")
                 return true
             }
-            val target = when (platform) {
-                "تلگرام" -> "https://t.me/$cleanTitle"
-                "ایتا" -> "https://eitaa.com/$cleanTitle"
-                else -> "https://rubika.ir/$cleanTitle"
+            val packageHints = when (platform) {
+                "تلگرام" -> listOf("org.telegram.messenger", "org.telegram.messenger.web")
+                "ایتا" -> listOf("ir.eitaa.messenger", "ir.eitaa")
+                else -> listOf("ir.resaneh1.iptv", "ir.rubika")
             }
-            return openUrl(target,
-                "صفحه $title در $platform را باز کردم. اگر نام کاربری دقیق باشد، کانال نمایش داده می‌شود.")
+            val launcherQuery = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val installed = try { packageManager.queryIntentActivities(launcherQuery, PackageManager.MATCH_ALL) }
+                catch (_: Exception) { emptyList() }
+            val app = installed.firstOrNull { info ->
+                val pkg = info.activityInfo?.packageName.orEmpty()
+                val label = try { info.loadLabel(packageManager).toString() } catch (_: Exception) { "" }
+                packageHints.any { pkg.equals(it, true) || pkg.contains(it, true) } ||
+                    norm(label).contains(norm(platform))
+            }
+            val pkg = app?.activityInfo?.packageName ?: packageHints.firstOrNull {
+                packageManager.getLaunchIntentForPackage(it) != null
+            }
+            if (pkg == null) {
+                speak("$platform روی گوشی نصب نیست. اول خود برنامه را نصب کن.")
+                return true
+            }
+            continuousListening = false
+            mainHandler.removeCallbacks(restartListening)
+            return try {
+                val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
+                    setPackage(pkg)
+                    putExtra(android.app.SearchManager.QUERY, title)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    startActivity(searchIntent)
+                    speak("جست‌وجوی «$title» را داخل $platform باز کردم.")
+                } catch (_: Exception) {
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                        ?: throw android.content.ActivityNotFoundException()
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                    startActivity(launch)
+                    speak("$platform را باز کردم. «$title» را در جست‌وجوی داخل خود برنامه وارد کن.")
+                }
+                true
+            } catch (_: Exception) {
+                speak("باز کردن $platform ممکن نشد. مطمئن شو برنامه نصب است.")
+                true
+            }
         }
 
         // YouTube: open search results; playback is user-selected because results can be ambiguous.
@@ -552,11 +597,8 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 "متن پیام واتساپ آماده شد؛ مخاطب را انتخاب و ارسال را خودت تأیید کن.")
         }
 
-        // Generic web search fallback for named channels, people or places.
-        if ((n.contains("پیدا کن") || n.contains("جستجو کن")) && n.contains("کانال")) {
-            return openUrl("https://www.google.com/search?q=" + encoded(raw),
-                "نتایج جست‌وجو را باز کردم؛ مورد درست را انتخاب کن.")
-        }
+        // No browser/Google fallback for channel commands. If parsing failed,
+        // ask for a clearer app-specific command instead of leaving the native app.
         return false
     }
 
