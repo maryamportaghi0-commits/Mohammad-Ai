@@ -41,6 +41,7 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var listening = false
+    private var recognitionStarting = false
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -102,7 +103,13 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                     MotionEvent.ACTION_UP -> {
                         if (!moved) {
                             val now = SystemClock.elapsedRealtime()
-                            if (now - lastTapAt in 1L..600L) { lastTapAt = 0L; beginListening() } else lastTapAt = now
+                            if (now - lastTapAt in 1L..850L) {
+                                lastTapAt = 0L
+                                if (!listening && !recognitionStarting) beginListening()
+                            } else {
+                                lastTapAt = now
+                                if (!listening && !recognitionStarting) bubble?.text = "✦\\nیک بار دیگر"
+                            }
                         }
                         true
                     }
@@ -130,35 +137,57 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
 
     private fun beginListening() {
         if (!getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) return
+        if (listening || recognitionStarting) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            speak("اجازه میکروفون داده نشده است."); return
+            bubble?.text = "✦\\nمیکروفون؟"
+            speak("اجازه میکروفون داده نشده است.")
+            return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            speak("سرویس تشخیص گفتار روی گوشی در دسترس نیست."); return
+            bubble?.text = "✦\\nخطای صدا"
+            speak("سرویس تشخیص گفتار روی گوشی در دسترس نیست.")
+            return
         }
+        recognitionStarting = true
+        bubble?.text = "🎙\\nدر حال اتصال"
         try {
-            recognizer?.cancel(); recognizer?.destroy()
+            recognizer?.destroy()
             recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             recognizer?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { listening = true; bubble?.text = "🎙\nگوش می‌دم" }
-                override fun onBeginningOfSpeech() {}
+                override fun onReadyForSpeech(params: Bundle?) {
+                    recognitionStarting = false
+                    listening = true
+                    bubble?.text = "🎙\\nگوش می‌دم"
+                }
+                override fun onBeginningOfSpeech() {
+                    listening = true
+                    bubble?.text = "🎙\\nدارم می‌شنوم"
+                }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { listening = false; bubble?.text = "✦\nمحمد AI" }
+                override fun onEndOfSpeech() { bubble?.text = "⌛\\nدر حال بررسی" }
                 override fun onError(error: Int) {
-                    listening = false; bubble?.text = "✦\nمحمد AI"
+                    listening = false
+                    recognitionStarting = false
+                    bubble?.text = "✦\\nمحمد AI"
                     val msg = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی نشنیدم. دوباره دو بار روی حباب بزن."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس تشخیص گفتار به اینترنت نیاز دارد یا در دسترس نیست."
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایت را واضح نشنیدم. دوباره دو بار روی حباب بزن."
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس تشخیص گفتار در دسترس نیست. اینترنت و سرویس گفتار گوشی را بررسی کن."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "اجازه میکروفون لازم است."
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "سرویس صدا مشغول است. چند لحظه دیگر دوباره تلاش کن."
                         else -> "تشخیص صدا ناموفق بود. دوباره تلاش کن."
                     }
                     speak(msg)
                 }
                 override fun onResults(results: Bundle?) {
-                    listening = false; bubble?.text = "✦\nمحمد AI"
+                    listening = false
+                    recognitionStarting = false
+                    bubble?.text = "⌛\\nدر حال اجرا"
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (spoken.isBlank()) speak("فرمانی دریافت نکردم.") else handleCommand(spoken)
+                    bubble?.postDelayed({ if (!listening && !recognitionStarting) bubble?.text = "✦\\nمحمد AI" }, 1800)
+                    try { recognizer?.destroy() } catch (_: Exception) {}
+                    recognizer = null
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -168,98 +197,110 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             }
             recognizer?.startListening(request)
-            bubble?.text = "🎙\nآماده‌ام"
         } catch (_: Exception) {
-            listening = false; bubble?.text = "✦\nمحمد AI"; speak("شروع گوش دادن ممکن نشد.")
+            listening = false
+            recognitionStarting = false
+            bubble?.text = "✦\\nمحمد AI"
+            speak("شروع گوش دادن ممکن نشد. سرویس تشخیص گفتار گوشی را بررسی کن.")
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
         }
     }
 
     private fun norm(s: String) = s.lowercase(Locale.ROOT)
-        .replace("ي", "ی").replace("ك", "ک").replace("‌", " ")
-        .replace(Regex("[\\u064B-\\u065F]"), "")
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
+        .replace("ي", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("ة", "ه")
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+        .replace(Regex("[\\u200c\\u200f\\u202a-\\u202e]"), " ")
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .trim().replace(Regex("\\s+"), " ")
 
     private fun handleCommand(raw: String) {
-        var q = norm(raw)
-        listOf("لطفا", "لطفاً", "خواهش میکنم", "می شه", "میشه", "برو توی", "برو تو", "برو داخل", "وارد شو به", "باز کن", "اجرا کن", "برنامه", "اپلیکیشن", "اپ").forEach {
-            q = q.replace(norm(it), " ")
-        }
-        q = norm(q)
-        if (q.isBlank()) { speak("اسم برنامه را متوجه نشدم."); return }
-
-        // Resolve ChatGPT explicitly before relying on launcher-label discovery.
-        // Speech engines may return several Persian spellings for the same name.
-        val compact = q.replace(" ", "")
-        val asksForChatGpt = compact.contains("چتجیپی تی".replace(" ", "")) ||
-            compact.contains("چتجیپیتی") || compact.contains("چتجیپی") ||
-            compact.contains("chatgpt") || compact.contains("چتجیپی تی")
-        if (asksForChatGpt) {
-            val chatGptIntent = packageManager.getLaunchIntentForPackage("com.openai.chatgpt")
-            if (chatGptIntent != null) {
-                chatGptIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                try {
-                    startActivity(chatGptIntent)
-                    speak("چشم، چت جی پی تی را باز می‌کنم.")
-                } catch (_: Exception) {
-                    speak("باز کردن چت جی پی تی ممکن نشد.")
-                }
-                return
-            }
-            speak("برنامه چت جی پی تی روی گوشی نصب نیست.")
+        val commandWords = setOf(
+            "لطفا", "خواهش", "میشه", "می شه", "میخواهم", "میخوام",
+            "برو", "بیا", "داخل", "توی", "تو", "به", "وارد", "شو", "بش",
+            "باز", "کن", "بازکن", "بازش", "اجرا", "اجراکن", "برنامه",
+            "اپ", "اپلیکیشن", "رو", "را", "برای", "من"
+        )
+        val words = norm(raw).split(" ").filter { it.isNotBlank() && it !in commandWords }
+        val q = words.joinToString(" ")
+        if (q.isBlank()) {
+            speak("اسم برنامه را متوجه نشدم. مثلاً بگو ایتا را باز کن.")
             return
         }
+        val compact = q.replace(" ", "")
+        val chatGptAsked = compact.contains("chatgpt") || compact.contains("چتجیپی") || compact.contains("چتجیپیتی")
+        if (chatGptAsked) { launchPackage("com.openai.chatgpt", "چت جی پی تی"); return }
 
         val aliases = mapOf(
-            "چت جی پی تی" to listOf("chatgpt", "openai"),
-            "چت جی پی تی فارسی" to listOf("chatgpt"),
-            "چت جی پی تی" to listOf("chatgpt"),
-            "چت جیپیتی" to listOf("chatgpt"),
+            "ایتا" to listOf("eitaa", "ir.eitaa"),
             "واتساپ" to listOf("whatsapp"), "واتس اپ" to listOf("whatsapp"),
             "اینستا" to listOf("instagram"), "اینستاگرام" to listOf("instagram"),
             "تلگرام" to listOf("telegram"), "یوتیوب" to listOf("youtube"),
             "کروم" to listOf("chrome"), "گوگل کروم" to listOf("chrome"),
             "جیمیل" to listOf("gmail"), "نقشه" to listOf("maps"),
             "گوگل مپ" to listOf("maps"), "تیک تاک" to listOf("tiktok"),
-            "فیس بوک" to listOf("facebook"), "گالری" to listOf("gallery"),
+            "فیس بوک" to listOf("facebook"), "گالری" to listOf("gallery", "photos"),
             "دوربین" to listOf("camera"), "تنظیمات" to listOf("settings"),
-            "فایل منیجر" to listOf("files"), "فایل ها" to listOf("files")
+            "فایل منیجر" to listOf("files"), "فایل ها" to listOf("files"),
+            "بله" to listOf("bale"), "روبیکا" to listOf("rubika"),
+            "سروش" to listOf("soroush"), "گپ" to listOf("gap"),
+            "آپارات" to listOf("aparat"), "دیوار" to listOf("divar"),
+            "اسنپ" to listOf("snapp"), "دیجی کالا" to listOf("digikala")
         )
         val candidates = try {
             val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            packageManager.queryIntentActivities(query, 0)
+            packageManager.queryIntentActivities(query, PackageManager.MATCH_ALL)
         } catch (_: Exception) { emptyList() }
-        data class Candidate(val pkg: String, val label: String, val key: String)
+        data class Candidate(val pkg: String, val label: String, val key: String, val className: String)
         val apps = candidates.mapNotNull { ri ->
-            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-            val label = try { ri.loadLabel(packageManager).toString() } catch (_: Exception) { pkg }
-            Candidate(pkg, norm(label), norm("$pkg ${pkg.substringAfterLast('.')}"))
+            val info = ri.activityInfo ?: return@mapNotNull null
+            val label = try { ri.loadLabel(packageManager).toString() } catch (_: Exception) { info.packageName }
+            Candidate(info.packageName, norm(label), norm(info.packageName), info.name)
         }.distinctBy { it.pkg }
-        val aliasTargets = aliases.filterKeys { q == norm(it) || q.contains(norm(it)) || norm(it).contains(q) }
+        val aliasTargets = aliases.entries
+            .filter { (fa, _) -> norm(fa) == q || q.contains(norm(fa)) || norm(fa).contains(q) }
             .flatMap { it.value }.map { norm(it) }
-        val chosen = apps.firstOrNull { a ->
-            val direct = q == a.label || q == a.key || a.label.contains(q) || a.key.contains(q) || q.contains(a.label)
-            val alias = aliasTargets.any { a.label.contains(it) || a.key.contains(it) }
-            direct || alias
-        } ?: apps.firstOrNull { a ->
-            val words = q.split(" ").filter { it.length > 2 }
-            words.isNotEmpty() && words.count { a.label.contains(it) || a.key.contains(it) } >= words.size
+        fun score(app: Candidate): Int {
+            val searchable = app.label + " " + app.key
+            if (q == app.label) return 1000
+            if (q.length >= 3 && app.label.contains(q)) return 950
+            if (q.length >= 3 && app.key.contains(q)) return 900
+            if (app.label.length >= 3 && q.contains(app.label)) return 850
+            if (aliasTargets.any { it.isNotBlank() && searchable.contains(it) }) return 800
+            val tokens = q.split(" ").filter { it.length >= 2 }
+            if (tokens.isEmpty()) return 0
+            val hits = tokens.count { token -> app.label.contains(token) || app.key.contains(token) }
+            return if (hits == tokens.size) 700 + hits else if (hits > 0) 300 + hits else 0
         }
+        val chosen = apps.map { it to score(it) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
         if (chosen == null) {
-            speak("برنامه با نام «$raw» پیدا نشد. اسم دقیق‌ترش را بگو.")
+            speak("برنامه «" + raw + "» بین برنامه‌های قابل اجرا پیدا نشد. اسمش را همان‌طور که روی گوشی نوشته شده بگو.")
             return
         }
         try {
             val launch = packageManager.getLaunchIntentForPackage(chosen.pkg)
-            if (launch == null) { speak("برای این برنامه دکمه باز کردن پیدا نشد."); return }
+                ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(chosen.pkg, chosen.className)
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            speak("چشم، ${chosen.label} را باز می‌کنم.")
             startActivity(launch)
-        } catch (_: Exception) { speak("باز کردن برنامه ممکن نشد. ممکن است گوشی اجازه اجرا ندهد.") }
+            speak("چشم، " + chosen.label + " را باز کردم.")
+        } catch (_: Exception) {
+            speak("باز کردن " + chosen.label + " ممکن نشد. ممکن است اجرای آن توسط گوشی محدود شده باشد.")
+        }
+    }
+
+    private fun launchPackage(packageName: String, spokenName: String) {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            if (launch == null) { speak(spokenName + " روی گوشی نصب نیست."); return }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            startActivity(launch)
+            speak("چشم، " + spokenName + " را باز کردم.")
+        } catch (_: Exception) { speak("باز کردن " + spokenName + " ممکن نشد.") }
     }
 
     private fun speak(message: String) {
