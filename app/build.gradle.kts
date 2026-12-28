@@ -6,10 +6,10 @@ android {
     namespace = "ai.mohammad.assistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "ai.mohammad.assistant.fresh"
+        applicationId = "ai.mohammad.assistant.v12"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
+        versionCode = 1
         versionName = "1.2.0"
     }
     compileOptions {
