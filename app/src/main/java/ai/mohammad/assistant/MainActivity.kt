@@ -126,6 +126,11 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 13); return
         }
+        // Camera permission is optional for normal assistant use, but is requested here
+        // so flashlight commands can work later without sending the user to Settings.
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 14); return
+        }
         if (!Settings.canDrawOverlays(this)) {
             startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 12); return
         }
@@ -153,6 +158,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun continueEnableAfterOptionalCamera() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 12)
+            return
+        }
+        try {
+            val i = Intent(this, BubbleService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            refresh()
+        } catch (_: Exception) {
+            Toast.makeText(this, "اجرای دستیار ممکن نشد؛ دوباره تلاش کن.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     @Deprecated("Legacy result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -161,6 +180,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 14) {
+            // Flashlight access is optional: keep enabling the assistant even if denied.
+            if (prefs.getBoolean("enabled", false)) continueEnableAfterOptionalCamera()
+            return
+        }
         if ((requestCode == 11 || requestCode == 13) && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (prefs.getBoolean("enabled", false)) enableAssistant()
         }
