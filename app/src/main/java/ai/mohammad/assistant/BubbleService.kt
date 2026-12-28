@@ -156,11 +156,13 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         if (!getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (listening || recognitionStarting) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            continuousListening = false
             bubble?.text = "✦\nمیکروفون؟"
             speak("اجازه میکروفون داده نشده است.")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            continuousListening = false
             bubble?.text = "✦\nخطای صدا"
             speak("سرویس تشخیص گفتار روی گوشی در دسترس نیست.")
             return
@@ -445,9 +447,9 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
 
         // Search for a named public channel/group. Search results are shown rather than
         // guessing a private channel identity or joining anything automatically.
-        val channel = Regex("(?:کانال|گروه)\\s+(.+?)\\s+(?:(?:رو|را)\\s*)?(?:(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا)|(?:باز کن|پیدا کن|جستجو کن)$)").find(n)
+        val channel = Regex("^(?:کانال|گروه)\\s+(.+?)(?:\\s+(?:(?:رو|را)\\s*)?(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا))?(?:\\s+(?:رو|را)?\\s*(?:باز کن|پیدا کن|جستجو کن))?$").find(n)
         if (channel != null) {
-            val title = channel.groupValues[1].trim()
+            val title = channel.groupValues[1].trim().removeSuffix(" را").removeSuffix(" رو").trim()
             val platform = channel.groupValues[2].ifBlank { lastOpenedPlatform.orEmpty() }
             if (platform.isBlank()) {
                 speak("اول بگو کانال را در کدام برنامه می‌خواهی؛ مثلاً ایتا یا تلگرام.")
