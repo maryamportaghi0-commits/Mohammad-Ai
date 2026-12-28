@@ -102,13 +102,17 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!moved) {
-                            val now = SystemClock.elapsedRealtime()
-                            if (now - lastTapAt in 1L..850L) {
+                            if (listening || recognitionStarting) {
                                 lastTapAt = 0L
-                                if (!listening && !recognitionStarting) beginListening()
                             } else {
-                                lastTapAt = now
-                                if (!listening && !recognitionStarting) bubble?.text = "✦\\nیک بار دیگر"
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastTapAt in 1L..850L) {
+                                    lastTapAt = 0L
+                                    beginListening()
+                                } else {
+                                    lastTapAt = now
+                                    bubble?.text = "✦\nیک بار دیگر"
+                                }
                             }
                         }
                         true
@@ -139,17 +143,17 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         if (!getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (listening || recognitionStarting) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            bubble?.text = "✦\\nمیکروفون؟"
+            bubble?.text = "✦\nمیکروفون؟"
             speak("اجازه میکروفون داده نشده است.")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            bubble?.text = "✦\\nخطای صدا"
+            bubble?.text = "✦\nخطای صدا"
             speak("سرویس تشخیص گفتار روی گوشی در دسترس نیست.")
             return
         }
         recognitionStarting = true
-        bubble?.text = "🎙\\nدر حال اتصال"
+        bubble?.text = "🎙\nدر حال اتصال"
         try {
             recognizer?.destroy()
             recognizer = SpeechRecognizer.createSpeechRecognizer(this)
@@ -157,19 +161,19 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     recognitionStarting = false
                     listening = true
-                    bubble?.text = "🎙\\nگوش می‌دم"
+                    bubble?.text = "🎙\nگوش می‌دم"
                 }
                 override fun onBeginningOfSpeech() {
                     listening = true
-                    bubble?.text = "🎙\\nدارم می‌شنوم"
+                    bubble?.text = "🎙\nدارم می‌شنوم"
                 }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { bubble?.text = "⌛\\nدر حال بررسی" }
+                override fun onEndOfSpeech() { bubble?.text = "⌛\nدر حال بررسی" }
                 override fun onError(error: Int) {
                     listening = false
                     recognitionStarting = false
-                    bubble?.text = "✦\\nمحمد AI"
+                    bubble?.text = "✦\nمحمد AI"
                     val msg = when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایت را واضح نشنیدم. دوباره دو بار روی حباب بزن."
                         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس تشخیص گفتار در دسترس نیست. اینترنت و سرویس گفتار گوشی را بررسی کن."
@@ -182,10 +186,10 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 override fun onResults(results: Bundle?) {
                     listening = false
                     recognitionStarting = false
-                    bubble?.text = "⌛\\nدر حال اجرا"
+                    bubble?.text = "⌛\nدر حال اجرا"
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     if (spoken.isBlank()) speak("فرمانی دریافت نکردم.") else handleCommand(spoken)
-                    bubble?.postDelayed({ if (!listening && !recognitionStarting) bubble?.text = "✦\\nمحمد AI" }, 1800)
+                    bubble?.postDelayed({ if (!listening && !recognitionStarting) bubble?.text = "✦\nمحمد AI" }, 1800)
                     try { recognizer?.destroy() } catch (_: Exception) {}
                     recognizer = null
                 }
@@ -205,7 +209,7 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             listening = false
             recognitionStarting = false
-            bubble?.text = "✦\\nمحمد AI"
+            bubble?.text = "✦\nمحمد AI"
             speak("شروع گوش دادن ممکن نشد. سرویس تشخیص گفتار گوشی را بررسی کن.")
             try { recognizer?.destroy() } catch (_: Exception) {}
             recognizer = null
@@ -316,6 +320,8 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         }
     }
     override fun onDestroy() {
+        listening = false
+        recognitionStarting = false
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) {}
         recognizer = null
         bubble?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
