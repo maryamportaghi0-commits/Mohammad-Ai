@@ -76,7 +76,7 @@ class MainActivity : Activity() {
         addSpace(bg, 18)
         bg.addView(text("فرمان سریع", 19f, Color.WHITE, true))
         addSpace(bg, 8)
-        bg.addView(actionCard("🎙", "شروع فرمان صوتی", "صحبت کن؛ نام برنامه را فارسی یا انگلیسی بگو") { startListening() })
+        bg.addView(actionCard("🎙", "شروع فرمان صوتی", "فقط یک بار شروع کن؛ بعد از هر فرمان، محمد AI دوباره گوش می‌دهد و می‌توانی پشت سر هم برنامه و کانال را صدا بزنی.") { startListening() })
         addSpace(bg, 10)
         bg.addView(actionCard("◉", "فعال‌سازی حباب شناور", "حباب متحرک را روی صفحه نمایش بده") {
             if (!toggle.isChecked) toggle.isChecked = true else enableAssistant()
@@ -91,7 +91,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16)); background = panel()
         }
         info.addView(text("چطور از محمد AI استفاده کنم؟", 16f, Color.WHITE, true))
-        info.addView(text("۱) دستیار را روشن کن و اجازه میکروفون و نمایش روی برنامه‌ها را بده.\n۲) حباب محمد AI روی صفحه ظاهر می‌شود.\n۳) دو بار سریع روی حباب بزن و بگو: «برو تو ChatGPT» یا «واتساپ را باز کن».\n\nاین نسخه برنامه‌ها را باز می‌کند؛ به مخاطبین، تماس‌ها و پیامک‌ها دسترسی ندارد.", 14f, Color.rgb(205, 214, 231)).apply {
+        info.addView(text("۱) دستیار را روشن کن و اجازه میکروفون و نمایش روی برنامه‌ها را بده.\n۲) حباب محمد AI روی صفحه ظاهر می‌شود.\n۳) دو بار سریع روی حباب بزن و بگو: «برو تو ChatGPT» یا «واتساپ را باز کن».\n\nبرای شروع مکالمه فقط یک بار روی حباب دوبار بزن یا دکمه شروع فرمان صوتی را انتخاب کن. بعد از هر فرمان، محمد AI دوباره گوش می‌دهد؛ مثلاً بگو «ایتا را باز کن» و سپس «کانال امام حسین را باز کن». برای پایان دادن بگو «محمد، گوش دادن را متوقف کن». فرمان‌ها با روش‌های امن اندروید اجرا می‌شوند. پیام و تماس فقط به شکل پیش‌نویس یا صفحه شماره‌گیری باز می‌شوند و ارسال/تماس نهایی با تأیید توست. کانال‌های عمومی از طریق جست‌وجو پیدا می‌شوند؛ عضویت خودکار انجام نمی‌شود.", 14f, Color.rgb(205, 214, 231)).apply {
             setPadding(0, dp(10), 0, 0); setLineSpacing(dp(4).toFloat(), 1f)
         })
         bg.addView(info)
@@ -126,6 +126,11 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 13); return
         }
+        // Camera permission is optional for normal assistant use, but is requested here
+        // so flashlight commands can work later without sending the user to Settings.
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA), 14); return
+        }
         if (!Settings.canDrawOverlays(this)) {
             startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 12); return
         }
@@ -153,6 +158,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun continueEnableAfterOptionalCamera() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 12)
+            return
+        }
+        try {
+            val i = Intent(this, BubbleService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            refresh()
+        } catch (_: Exception) {
+            Toast.makeText(this, "اجرای دستیار ممکن نشد؛ دوباره تلاش کن.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     @Deprecated("Legacy result API")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -161,6 +180,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 14) {
+            // Flashlight access is optional: keep enabling the assistant even if denied.
+            if (prefs.getBoolean("enabled", false)) continueEnableAfterOptionalCamera()
+            return
+        }
         if ((requestCode == 11 || requestCode == 13) && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (prefs.getBoolean("enabled", false)) enableAssistant()
         }
