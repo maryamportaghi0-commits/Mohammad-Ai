@@ -381,11 +381,19 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         }
         if (n.contains("دوربین") || n.contains("عکس بگیر") || n.contains("عکس گرفتن")) {
             return try {
-                val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(i)
-                speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
+                val cameraIntent = Intent("android.media.action.STILL_IMAGE_CAMERA")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val captureIntent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val i = if (cameraIntent.resolveActivity(packageManager) != null) cameraIntent else captureIntent
+                if (i.resolveActivity(packageManager) == null) {
+                    speak("هیچ برنامه دوربینی روی گوشی پیدا نکردم.")
+                } else {
+                    startActivity(i)
+                    speak("برنامه دوربین را باز کردم.")
+                }
                 true
-            } catch (_: Exception) { speak("برنامه دوربین در دسترس نیست."); true }
+            } catch (_: Exception) { speak("باز کردن دوربین ممکن نشد؛ برنامه دوربین گوشی را بررسی کن."); true }
         }
         if (n.contains("گالری") || n.contains("عکس هام") || n.contains("تصاویر")) {
             return try {
