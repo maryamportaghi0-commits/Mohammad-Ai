@@ -120,9 +120,6 @@ class MainActivity : Activity() {
     }
 
     private fun enableAssistant() {
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), 14); return
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 11); return
         }
@@ -164,7 +161,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if ((requestCode == 11 || requestCode == 13 || requestCode == 14) && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        if ((requestCode == 11 || requestCode == 13) && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (prefs.getBoolean("enabled", false)) enableAssistant()
         }
     }
