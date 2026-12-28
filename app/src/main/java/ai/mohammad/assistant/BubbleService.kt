@@ -50,7 +50,7 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             elevation = 12f
             setOnClickListener {
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastTapAt in 1..550) {
+                if (now - lastTapAt in 1L..550L) {
                     lastTapAt = 0L
                     beginListening()
                 } else lastTapAt = now
@@ -146,7 +146,6 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         prefixes.forEach { target = target.replace(it, " ") }
         target = normalize(target)
         val aliases = mapOf(
-            "چت جی پی تی" to listOf("chatgpt", "openai"),
             "چت جی پی تی" to listOf("chatgpt", "openai"),
             "گوگل کروم" to listOf("chrome", "google chrome"),
             "کروم" to listOf("chrome", "google chrome"),
