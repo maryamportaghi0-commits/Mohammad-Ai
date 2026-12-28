@@ -10,6 +10,10 @@ import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.view.KeyEvent
+import android.net.Uri
+import java.net.URLEncoder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -224,6 +228,7 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         .trim().replace(Regex("\\s+"), " ")
 
     private fun handleCommand(raw: String) {
+        if (handleAdvancedCommand(raw)) return
         val commandWords = setOf(
             "لطفا", "خواهش", "میشه", "می شه", "میخواهم", "میخوام",
             "برو", "بیا", "داخل", "توی", "تو", "به", "وارد", "شو", "بش",
@@ -295,6 +300,147 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             speak("باز کردن " + chosen.label + " ممکن نشد. ممکن است اجرای آن توسط گوشی محدود شده باشد.")
         }
+    }
+
+
+    /**
+     * Handles safe, intent-based actions. Actions that can send a message or place a call
+     * only open the relevant compose/dial screen; the user must confirm in that app.
+     */
+    private fun handleAdvancedCommand(raw: String): Boolean {
+        val n = norm(raw)
+        fun encoded(value: String) = URLEncoder.encode(value.trim(), "UTF-8")
+        fun openUrl(url: String, spoken: String): Boolean {
+            return try {
+                val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i); speak(spoken); true
+            } catch (_: Exception) { speak("باز کردن این بخش ممکن نشد. برنامهٔ مربوطه را بررسی کن."); true }
+        }
+        fun openApp(pkg: String): Boolean {
+            val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(i); return true
+        }
+
+        // Volume and media controls are local device actions.
+        if (n.contains("صدا") && (n.contains("زیاد") || n.contains("بیشتر") || n.contains("ببر بالا"))) {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            speak("صدای رسانه را بیشتر کردم."); return true
+        }
+        if (n.contains("صدا") && (n.contains("کم") || n.contains("پایین") || n.contains("کمتر"))) {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            speak("صدای رسانه را کمتر کردم."); return true
+        }
+        if (n.contains("بی صدا") || n.contains("سایلنت")) {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+            speak("صدای رسانه را قطع کردم."); return true
+        }
+        if (n.contains("بلوتوث") && (n.contains("روشن") || n.contains("خاموش") || n.contains("تنظیم"))) {
+            return try {
+                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("تنظیمات بلوتوث را باز کردم؛ وضعیت را آنجا تغییر بده.")
+                true
+            } catch (_: Exception) { speak("تنظیمات بلوتوث در دسترس نیست."); true }
+        }
+        if ((n.contains("وای فای") || n.contains("وایفای")) &&
+            (n.contains("روشن") || n.contains("خاموش") || n.contains("تنظیم"))) {
+            return try {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("تنظیمات وای فای را باز کردم؛ وضعیت را آنجا تغییر بده.")
+                true
+            } catch (_: Exception) { speak("تنظیمات وای فای در دسترس نیست."); true }
+        }
+        if (n.contains("موزیک") || n.contains("موسیقی") || n.contains("آهنگ")) {
+            if (n.contains("توقف") || n.contains("قطع") || n.contains("پاز")) {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE); speak("فرمان توقف پخش را فرستادم."); return true
+            }
+            if (n.contains("ادامه") || n.contains("پخش کن") || n.contains("پخش")) {
+                sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY); speak("فرمان پخش را فرستادم."); return true
+            }
+        }
+
+        // Search for a named public channel/group. Search results are shown rather than
+        // guessing a private channel identity or joining anything automatically.
+        val channel = Regex("(?:کانال|گروه)\\s+(.+?)\\s+(?:رو|را)?\\s*(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا)").find(n)
+        if (channel != null) {
+            val title = channel.groupValues[1].trim()
+            val platform = channel.groupValues[2]
+            val domain = when (platform) { "تلگرام" -> "t.me"; "ایتا" -> "eitaa.com"; else -> "rubika.ir" }
+            val q = "site:$domain \"$title\""
+            return openUrl("https://www.google.com/search?q=" + encoded(q),
+                "نتایج جست‌وجوی $title در $platform را باز کردم. کانال درست را از نتایج انتخاب کن.")
+        }
+
+        // YouTube: open search results; playback is user-selected because results can be ambiguous.
+        val yt = Regex("(?:یوتیوب|youtube)\\s+(.+?)(?:\\s+(?:رو|را)?\\s*(?:پخش کن|باز کن))?$").find(n)
+        if (yt != null && (n.contains("پخش") || n.contains("جستجو") || n.contains("پیدا"))) {
+            val q = yt.groupValues[1].trim()
+            return openUrl("https://www.youtube.com/results?search_query=" + encoded(q),
+                "نتایج $q در یوتیوب را باز کردم؛ ویدئوی موردنظرت را انتخاب کن.")
+        }
+        if (n.contains("یوتیوب") && (n.contains("باز کن") || n.contains("برو"))) {
+            if (openApp("com.google.android.youtube")) { speak("یوتیوب را باز کردم."); return true }
+        }
+
+        // Phone number: dialer only, never place a call directly.
+        val phone = Regex("(?:به|با)?\\s*([+]?[-0-9۰-۹() ]{7,})").find(raw)?.groupValues?.get(1)
+            ?.replace(Regex("[^+0-9۰-۹]"), "")
+        if ((n.contains("زنگ") || n.contains("تماس") || n.contains("شماره گیری")) && !phone.isNullOrBlank()) {
+            val latin = phone.map { ch -> if (ch in '۰'..'۹') ('0'.code + (ch.code - '۰'.code)).toChar() else ch }.joinToString("")
+            return try {
+                startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$latin")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("صفحه تماس با شماره $latin باز شد. برای تماس خودت دکمه تماس را بزن.")
+                true
+            } catch (_: Exception) { speak("باز کردن صفحه تماس ممکن نشد."); true }
+        }
+        if (n.contains("زنگ") || n.contains("تماس") || n.contains("به کسی زنگ")) {
+            return try {
+                val i = packageManager.getLaunchIntentForPackage("com.google.android.dialer")
+                    ?: packageManager.getLaunchIntentForPackage("com.android.contacts")
+                    ?: Intent(Intent.ACTION_DIAL)
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(i)
+                speak("برنامه تماس را باز کردم. مخاطب را انتخاب کن و تماس را خودت تأیید کن.")
+                true
+            } catch (_: Exception) { speak("برنامه تماس پیدا نشد."); true }
+        }
+
+        // SMS composer: opens a draft; no SMS permission and no automatic send.
+        val smsText = Regex("(?:پیامک|اس ام اس|پیام)\\s+(?:بده|بفرست|بنویس)\\s*(.+)$").find(n)?.groupValues?.get(1)
+        if (smsText != null) {
+            return try {
+                val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).apply {
+                    putExtra("sms_body", smsText); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(i); speak("پیش‌نویس پیام باز شد؛ گیرنده را انتخاب و خودت ارسال کن."); true
+            } catch (_: Exception) { speak("برنامه پیامک در دسترس نیست."); true }
+        }
+
+        // WhatsApp share composer. User chooses the recipient and taps Send.
+        val waText = Regex("(?:واتساپ|واتس اپ)\\s+(?:به\\s+.+?\\s+)?(?:بگو|پیام بده|بنویس)\\s*(.+)$").find(n)?.groupValues?.get(1)
+        if (waText != null || (n.contains("واتساپ") && (n.contains("پیام") || n.contains("بگو")))) {
+            val body = waText ?: raw.substringAfter("واتساپ", "").trim()
+            return openUrl("https://wa.me/?text=" + encoded(body),
+                "متن پیام واتساپ آماده شد؛ مخاطب را انتخاب و ارسال را خودت تأیید کن.")
+        }
+
+        // Generic web search fallback for named channels, people or places.
+        if ((n.contains("پیدا کن") || n.contains("جستجو کن")) && n.contains("کانال")) {
+            return openUrl("https://www.google.com/search?q=" + encoded(raw),
+                "نتایج جست‌وجو را باز کردم؛ مورد درست را انتخاب کن.")
+        }
+        return false
+    }
+
+    private fun sendMediaKey(keyCode: Int) {
+        try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val down = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+            val up = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+            am.dispatchMediaKeyEvent(down); am.dispatchMediaKeyEvent(up)
+        } catch (_: Exception) {}
     }
 
     private fun launchPackage(packageName: String, spokenName: String) {
