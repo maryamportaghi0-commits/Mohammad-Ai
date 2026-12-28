@@ -356,6 +356,48 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             startActivity(i); return true
         }
 
+        // Camera, gallery, flashlight and contacts.
+        if (n.contains("چراغ قوه") || n.contains("فلاش")) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                speak("برای کنترل چراغ قوه، اجازه دوربین را در تنظیمات برنامه فعال کن.")
+                try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                return true
+            }
+            return try {
+                val camera = getSystemService(CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                val id = camera.cameraIdList.firstOrNull { camera.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+                if (id == null) { speak("چراغ قوه روی این گوشی پیدا نشد."); true }
+                else {
+                    val current = getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("torch_on", false)
+                    val turnOn = !current
+                    camera.setTorchMode(id, turnOn)
+                    getSharedPreferences("mohammad_ai", MODE_PRIVATE).edit().putBoolean("torch_on", turnOn).apply()
+                    speak(if (turnOn) "چراغ قوه روشن شد." else "چراغ قوه خاموش شد.")
+                    true
+                }
+            } catch (_: Exception) { speak("تغییر وضعیت چراغ قوه ممکن نشد."); true }
+        }
+        if (n.contains("دوربین") || n.contains("عکس بگیر") || n.contains("عکس گرفتن")) {
+            return try {
+                val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(i)
+                speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
+                true
+            } catch (_: Exception) { speak("برنامه دوربین در دسترس نیست."); true }
+        }
+        if (n.contains("گالری") || n.contains("عکس هام") || n.contains("تصاویر")) {
+            return try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("گالری عکس‌ها را باز کردم."); true
+            } catch (_: Exception) { speak("گالری در دسترس نیست."); true }
+        }
+        if (n.contains("مخاطب") || n.contains("دفترچه تلفن") || n.contains("شماره های")) {
+            return try {
+                startActivity(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                speak("فهرست مخاطبین باز شد؛ مخاطب موردنظر را انتخاب کن."); true
+            } catch (_: Exception) { speak("فهرست مخاطبین در دسترس نیست."); true }
+        }
+
         // Volume and media controls are local device actions.
         if (n.contains("صدا") && (n.contains("زیاد") || n.contains("بیشتر") || n.contains("ببر بالا"))) {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
@@ -371,6 +413,11 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             val am = getSystemService(AUDIO_SERVICE) as AudioManager
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
             speak("صدای رسانه را قطع کردم."); return true
+        }
+        if (n.contains("وضعیت گوشی") || n.contains("اطلاعات گوشی")) {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            speak("مدل گوشی " + Build.MODEL + " است. صدای رسانه روی " + am.getStreamVolume(AudioManager.STREAM_MUSIC) + " از " + am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) + " قرار دارد.")
+            return true
         }
         if (n.contains("بلوتوث") && (n.contains("روشن") || n.contains("خاموش") || n.contains("تنظیم"))) {
             return try {
