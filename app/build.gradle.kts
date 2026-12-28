@@ -9,8 +9,8 @@ android {
         applicationId = "ai.mohammad.assistant.v12"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.2"
+        versionCode = 4
+        versionName = "2.0.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
