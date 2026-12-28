@@ -6,11 +6,11 @@ android {
     namespace = "ai.mohammad.assistant"
     compileSdk = 35
     defaultConfig {
-        applicationId = "ai.mohammad.assistant.v13"
+        applicationId = "ai.mohammad.assistant.v14"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1.0"
+        versionCode = 6
+        versionName = "2.2.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
