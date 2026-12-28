@@ -9,6 +9,11 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <queries>
         <package android:name="com.openai.chatgpt"/>
+        <package android:name="org.telegram.messenger"/>
+        <package android:name="ir.eitaa.messenger"/>
+        <package android:name="ir.eitaa"/>
+        <package android:name="ir.resaneh1.iptv"/>
+        <package android:name="ir.rubika"/>
         <intent>
             <action android:name="android.intent.action.MAIN"/>
             <category android:name="android.intent.category.LAUNCHER"/>
