@@ -304,17 +304,37 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         val aliasTargets = aliases.entries
             .filter { (fa, _) -> norm(fa) == q || q.contains(norm(fa)) || norm(fa).contains(q) }
             .flatMap { it.value }.map { norm(it) }
+        fun editDistance(a: String, b: String): Int {
+            if (a == b) return 0
+            if (a.isEmpty()) return b.length
+            if (b.isEmpty()) return a.length
+            var previous = IntArray(b.length + 1) { it }
+            for (i in a.indices) {
+                val current = IntArray(b.length + 1)
+                current[0] = i + 1
+                for (j in b.indices) {
+                    val cost = if (a[i] == b[j]) 0 else 1
+                    current[j + 1] = minOf(current[j] + 1, previous[j + 1] + 1, previous[j] + cost)
+                }
+                previous = current
+            }
+            return previous[b.length]
+        }
         fun score(app: Candidate): Int {
             val searchable = app.label + " " + app.key
-            if (q == app.label) return 1000
-            if (q.length >= 3 && app.label.contains(q)) return 950
-            if (q.length >= 3 && app.key.contains(q)) return 900
-            if (app.label.length >= 3 && q.contains(app.label)) return 850
-            if (aliasTargets.any { it.isNotBlank() && searchable.contains(it) }) return 800
+            if (q == app.label) return 1200
+            if (q.length >= 3 && app.label.contains(q)) return 1100
+            if (q.length >= 3 && app.key.contains(q)) return 1050
+            if (app.label.length >= 3 && q.contains(app.label)) return 1000
+            if (aliasTargets.any { it.isNotBlank() && searchable.contains(it) }) return 950
             val tokens = q.split(" ").filter { it.length >= 2 }
             if (tokens.isEmpty()) return 0
-            val hits = tokens.count { token -> app.label.contains(token) || app.key.contains(token) }
-            return if (hits == tokens.size) 700 + hits else if (hits > 0) 300 + hits else 0
+            val hits = tokens.count { token ->
+                app.label.contains(token) || app.key.contains(token) ||
+                    (token.length >= 5 && (app.label.split(" ").any { editDistance(token, it) <= 1 } ||
+                        app.key.split(Regex("[^a-z0-9]+")).any { it.length >= 5 && editDistance(token, it) <= 1 }))
+            }
+            return if (hits == tokens.size) 800 + hits else if (hits > 0) 250 + hits else 0
         }
         val chosen = apps.map { it to score(it) }.filter { it.second > 0 }.maxByOrNull { it.second }?.first
         if (chosen == null) {
@@ -385,15 +405,18 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 val captureIntent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val i = if (cameraIntent.resolveActivity(packageManager) != null) cameraIntent else captureIntent
-                if (i.resolveActivity(packageManager) == null) {
-                    speak("هیچ برنامه دوربینی روی گوشی پیدا نکردم.")
-                } else {
-                    startActivity(i)
-                    speak("برنامه دوربین را باز کردم.")
+                try {
+                    startActivity(cameraIntent)
+                    speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
+                } catch (_: android.content.ActivityNotFoundException) {
+                    startActivity(captureIntent)
+                    speak("دوربین باز شد؛ برای ثبت عکس دکمه شاتر را بزن.")
                 }
                 true
-            } catch (_: Exception) { speak("باز کردن دوربین ممکن نشد؛ برنامه دوربین گوشی را بررسی کن."); true }
+            } catch (_: Exception) {
+                speak("باز کردن دوربین ممکن نشد. برنامه دوربین گوشی را یک بار دستی باز کن و دوباره امتحان کن.")
+                true
+            }
         }
         if (n.contains("گالری") || n.contains("عکس هام") || n.contains("تصاویر")) {
             return try {
@@ -463,10 +486,18 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 speak("اول بگو کانال را در کدام برنامه می‌خواهی؛ مثلاً ایتا یا تلگرام.")
                 return true
             }
-            val domain = when (platform) { "تلگرام" -> "t.me"; "ایتا" -> "eitaa.com"; else -> "rubika.ir" }
-            val q = "site:$domain \"$title\""
-            return openUrl("https://www.google.com/search?q=" + encoded(q),
-                "نتایج جست‌وجوی $title در $platform را باز کردم. کانال درست را از نتایج انتخاب کن.")
+            val cleanTitle = title.trim().replace(Regex("[^\\p{L}\\p{N}_]+"), "")
+            if (cleanTitle.isBlank()) {
+                speak("نام کانال را واضح نگرفتم. دوباره نام کانال را بگو.")
+                return true
+            }
+            val target = when (platform) {
+                "تلگرام" -> "https://t.me/$cleanTitle"
+                "ایتا" -> "https://eitaa.com/$cleanTitle"
+                else -> "https://rubika.ir/$cleanTitle"
+            }
+            return openUrl(target,
+                "صفحه $title در $platform را باز کردم. اگر نام کاربری دقیق باشد، کانال نمایش داده می‌شود.")
         }
 
         // YouTube: open search results; playback is user-selected because results can be ambiguous.
