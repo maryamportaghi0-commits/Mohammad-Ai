@@ -17,12 +17,15 @@ import java.net.URLEncoder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
@@ -46,6 +49,10 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var listening = false
     private var recognitionStarting = false
+    private var continuousListening = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val restartListening = Runnable { if (continuousListening && getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) beginListening() }
+    private var lastOpenedPlatform: String? = null
     private var downX = 0f
     private var downY = 0f
     private var startX = 0
@@ -106,7 +113,7 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                     }
                     MotionEvent.ACTION_UP -> {
                         if (!moved) {
-                            if (listening || recognitionStarting) {
+                            if (listening || recognitionStarting || continuousListening) {
                                 lastTapAt = 0L
                             } else {
                                 val now = SystemClock.elapsedRealtime()
@@ -137,13 +144,15 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) { stopSelf(); return START_NOT_STICKY }
         when (intent?.action) {
-            ACTION_LISTEN -> beginListening()
+            ACTION_LISTEN -> { continuousListening = true; beginListening() }
             ACTION_SPEAK_TEST -> speak("سلام، من محمد ای آی هستم. آماده‌ام.")
         }
         return START_STICKY
     }
 
     private fun beginListening() {
+        continuousListening = true
+        mainHandler.removeCallbacks(restartListening)
         if (!getSharedPreferences("mohammad_ai", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (listening || recognitionStarting) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -177,23 +186,28 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 override fun onError(error: Int) {
                     listening = false
                     recognitionStarting = false
-                    bubble?.text = "✦\nمحمد AI"
-                    val msg = when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایت را واضح نشنیدم. دوباره دو بار روی حباب بزن."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "سرویس تشخیص گفتار در دسترس نیست. اینترنت و سرویس گفتار گوشی را بررسی کن."
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "اجازه میکروفون لازم است."
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "سرویس صدا مشغول است. چند لحظه دیگر دوباره تلاش کن."
-                        else -> "تشخیص صدا ناموفق بود. دوباره تلاش کن."
+                    bubble?.text = if (continuousListening) "🎙\nدوباره گوش می‌دم" else "✦\nمحمد AI"
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> scheduleNextListen(450)
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> scheduleNextListen(2500)
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                            continuousListening = false
+                            speak("اجازه میکروفون لازم است.")
+                        }
+                        else -> scheduleNextListen(1800)
                     }
-                    speak(msg)
                 }
                 override fun onResults(results: Bundle?) {
                     listening = false
                     recognitionStarting = false
                     bubble?.text = "⌛\nدر حال اجرا"
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    if (spoken.isBlank()) speak("فرمانی دریافت نکردم.") else handleCommand(spoken)
-                    bubble?.postDelayed({ if (!listening && !recognitionStarting) bubble?.text = "✦\nمحمد AI" }, 1800)
+                    if (spoken.isBlank()) scheduleNextListen(500) else {
+                        handleCommand(spoken)
+                        scheduleNextListen(3500)
+                    }
+                    bubble?.postDelayed({ if (!listening && !recognitionStarting && !continuousListening) bubble?.text = "✦\nمحمد AI" }, 1800)
                     try { recognizer?.destroy() } catch (_: Exception) {}
                     recognizer = null
                 }
@@ -220,6 +234,12 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun scheduleNextListen(delayMs: Long) {
+        if (!continuousListening) return
+        mainHandler.removeCallbacks(restartListening)
+        mainHandler.postDelayed(restartListening, delayMs)
+    }
+
     private fun norm(s: String) = s.lowercase(Locale.ROOT)
         .replace("ي", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("ة", "ه")
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
@@ -228,6 +248,14 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         .trim().replace(Regex("\\s+"), " ")
 
     private fun handleCommand(raw: String) {
+        val normalized = norm(raw)
+        if (normalized.contains("توقف گوش دادن") || normalized == "محمد توقف" ||
+            normalized == "دستیار توقف" || normalized.contains("دیگه گوش نده")) {
+            continuousListening = false
+            mainHandler.removeCallbacks(restartListening)
+            speak("باشه، گوش دادن پیوسته را متوقف کردم. هر وقت خواستی دوباره شروع کن.")
+            return
+        }
         if (handleAdvancedCommand(raw)) return
         val commandWords = setOf(
             "لطفا", "خواهش", "میشه", "می شه", "میخواهم", "میخوام",
@@ -296,6 +324,12 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
                 ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(chosen.pkg, chosen.className)
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             startActivity(launch)
+            lastOpenedPlatform = when {
+                chosen.pkg.contains("eitaa", true) || chosen.label.contains("ایتا") -> "ایتا"
+                chosen.pkg.contains("telegram", true) || chosen.label.contains("تلگرام") -> "تلگرام"
+                chosen.pkg.contains("rubika", true) || chosen.label.contains("روبیکا") -> "روبیکا"
+                else -> lastOpenedPlatform
+            }
             speak("چشم، " + chosen.label + " را باز کردم.")
         } catch (_: Exception) {
             speak("باز کردن " + chosen.label + " ممکن نشد. ممکن است اجرای آن توسط گوشی محدود شده باشد.")
@@ -364,10 +398,14 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
 
         // Search for a named public channel/group. Search results are shown rather than
         // guessing a private channel identity or joining anything automatically.
-        val channel = Regex("(?:کانال|گروه)\\s+(.+?)\\s+(?:رو|را)?\\s*(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا)").find(n)
+        val channel = Regex("(?:کانال|گروه)\\s+(.+?)\\s+(?:(?:رو|را)\\s*)?(?:(?:توی|داخل|در)\\s*(تلگرام|ایتا|روبیکا)|(?:باز کن|پیدا کن|جستجو کن)$)").find(n)
         if (channel != null) {
             val title = channel.groupValues[1].trim()
-            val platform = channel.groupValues[2]
+            val platform = channel.groupValues[2].ifBlank { lastOpenedPlatform.orEmpty() }
+            if (platform.isBlank()) {
+                speak("اول بگو کانال را در کدام برنامه می‌خواهی؛ مثلاً ایتا یا تلگرام.")
+                return true
+            }
             val domain = when (platform) { "تلگرام" -> "t.me"; "ایتا" -> "eitaa.com"; else -> "rubika.ir" }
             val q = "site:$domain \"$title\""
             return openUrl("https://www.google.com/search?q=" + encoded(q),
@@ -455,6 +493,12 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
 
     private fun speak(message: String) {
         if (tts?.isSpeaking == true) tts?.stop()
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { mainHandler.post { scheduleNextListen(450) } }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { mainHandler.post { scheduleNextListen(450) } }
+        })
         tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mohammad_ai_${SystemClock.elapsedRealtime()}")
     }
     override fun onInit(status: Int) {
@@ -466,6 +510,8 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         }
     }
     override fun onDestroy() {
+        continuousListening = false
+        mainHandler.removeCallbacks(restartListening)
         listening = false
         recognitionStarting = false
         try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) {}
