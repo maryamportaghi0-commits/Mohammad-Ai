@@ -191,6 +191,29 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
         }
         q = norm(q)
         if (q.isBlank()) { speak("اسم برنامه را متوجه نشدم."); return }
+
+        // Resolve ChatGPT explicitly before relying on launcher-label discovery.
+        // Speech engines may return several Persian spellings for the same name.
+        val compact = q.replace(" ", "")
+        val asksForChatGpt = compact.contains("چتجیپی تی".replace(" ", "")) ||
+            compact.contains("چتجیپیتی") || compact.contains("چتجیپی") ||
+            compact.contains("chatgpt") || compact.contains("چتجیپی تی")
+        if (asksForChatGpt) {
+            val chatGptIntent = packageManager.getLaunchIntentForPackage("com.openai.chatgpt")
+            if (chatGptIntent != null) {
+                chatGptIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                try {
+                    startActivity(chatGptIntent)
+                    speak("چشم، چت جی پی تی را باز می‌کنم.")
+                } catch (_: Exception) {
+                    speak("باز کردن چت جی پی تی ممکن نشد.")
+                }
+                return
+            }
+            speak("برنامه چت جی پی تی روی گوشی نصب نیست.")
+            return
+        }
+
         val aliases = mapOf(
             "چت جی پی تی" to listOf("chatgpt", "openai"),
             "چت جی پی تی فارسی" to listOf("chatgpt"),
