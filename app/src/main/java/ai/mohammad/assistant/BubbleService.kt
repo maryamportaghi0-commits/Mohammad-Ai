@@ -523,10 +523,15 @@ class BubbleService : Service(), TextToSpeech.OnInitListener {
             continuousListening = false
             mainHandler.removeCallbacks(restartListening)
             return try {
-                val searchIntent = Intent(Intent.ACTION_SEARCH).apply {
-                    setPackage(pkg)
-                    putExtra(android.app.SearchManager.QUERY, title)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val searchIntent = if (platform == "تلگرام") {
+                    Intent(Intent.ACTION_VIEW, Uri.parse("tg://search?query=" + encoded(title))).setPackage(pkg)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                } else {
+                    Intent(Intent.ACTION_SEARCH).apply {
+                        setPackage(pkg)
+                        putExtra(android.app.SearchManager.QUERY, title)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                 }
                 try {
                     startActivity(searchIntent)
